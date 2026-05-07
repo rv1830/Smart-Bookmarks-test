@@ -64,13 +64,11 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
   return (
     <DialogContext.Provider value={{ open, onOpenChange }}>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
-        {/* Backdrop */}
         <div
           className="fixed inset-0 bg-black/50 animate-in fade-in duration-200"
           onClick={() => onOpenChange(false)}
         />
-        
-        {/* Dialog */}
+
         <div className="relative z-50 w-full max-w-lg mx-4 animate-in zoom-in-95 duration-200">
           {children}
         </div>

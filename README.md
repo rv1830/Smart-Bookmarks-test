@@ -1,237 +1,246 @@
 # Smart Bookmark App
 
-A modern bookmark manager with Google OAuth, real-time sync, and category organization. Built with Next.js, Supabase, and Tailwind CSS.
+A modern bookmark manager built with Next.js, Supabase, and Tailwind CSS. Features Google OAuth authentication, real-time data synchronization, category-based organization, and row-level security.
 
-![Smart Bookmark App](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js)
-![Supabase](https://img.shields.io/badge/Supabase-3B82F6?style=flat-square&logo=supabase)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind-38B2AC?style=flat-square&logo=tailwind-css)
+## System Architecture
 
-## Live Demo
+### Overview
 
-[View Live App](https://your-vercel-url.vercel.app)
+The application follows a serverless architecture using Next.js with the App Router pattern. Supabase serves as the Backend-as-a-Service (BaaS), handling authentication, PostgreSQL database operations, and real-time event subscriptions. There is no custom backend server; all data operations flow through Supabase's client libraries and APIs.
 
-## Features
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        Client (Browser)                      │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │  Landing    │  │  Dashboard  │  │  Auth Callback      │  │
+│  │  Page       │  │  Page       │  │  Route Handler      │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+│         │                │                    │              │
+│         └────────────────┴────────────────────┘              │
+│                          │                                  │
+│              ┌───────────┴───────────┐                      │
+│              │   Supabase Client     │                      │
+│              │   (Browser + Server)  │                      │
+│              └───────────┬───────────┘                      │
+└──────────────────────────│──────────────────────────────────┘
+                           │
+                    ┌──────┴──────┐
+                    │   Supabase  │
+                    │             │
+                    │ ┌─────────┐ │
+                    │ │  Auth   │ │  (Google OAuth, Session Management)
+                    │ └─────────┘ │
+                    │ ┌─────────┐ │
+                    │ │PostgreSQL│ │  (Bookmarks Table, RLS Policies)
+                    │ └─────────┘ │
+                    │ ┌─────────┐ │
+                    │ │ Realtime│ │  (WebSocket Subscriptions)
+                    │ └─────────┘ │
+                    └─────────────┘
+```
 
-- **Google OAuth Login** - Seamless authentication with Google accounts
-- **Add Bookmarks** - Save URLs with auto-generated titles and optional categories
-- **Private Bookmarks** - Row-level security ensures users only see their own data
-- **Real-Time Sync** - Bookmarks update instantly across all open tabs using Supabase Realtime
-- **Delete Bookmarks** - Confirmation step prevents accidental deletion
-- **Category Organization** - Bonus feature: organize bookmarks by category with filtering
-- **Polished UI** - Clean, responsive design with loading states and empty states
+### Frontend Architecture
+
+The frontend is built with Next.js 15 using the App Router and React Server Components (RSC) where possible.
+
+**Pages & Routes:**
+
+| Route | Type | Purpose |
+|-------|------|---------|
+| `/` | Server Component | Landing page with Google OAuth login CTA |
+| `/dashboard` | Server Component (with Client child) | Authenticated dashboard displaying bookmarks |
+| `/auth/callback` | Route Handler | Exchanges OAuth authorization code for a Supabase session |
+
+**Key Components:**
+
+| Component | Location | Responsibility |
+|-----------|----------|----------------|
+| `LoginButton` | `components/auth/login-button.tsx` | Initiates Google OAuth flow via Supabase Auth |
+| `LogoutButton` | `components/auth/logout-button.tsx` | Signs out the user and redirects to home |
+| `UserProfile` | `components/auth/user-profile.tsx` | Displays user avatar, name, and email with fallback initials |
+| `BookmarkForm` | `components/bookmarks/bookmark-form.tsx` | Form for adding new bookmarks with URL validation, auto-title generation, and category selection |
+| `BookmarkList` | `components/bookmarks/bookmark-list.tsx` | Renders category filters and the bookmark grid; groups bookmarks by category |
+| `BookmarkCard` | `components/bookmarks/bookmark-card.tsx` | Individual bookmark tile with external link, category badge, date, and delete confirmation dialog |
+| `EmptyState` | `components/bookmarks/empty-state.tsx` | Visual placeholder when no bookmarks exist |
+| `Dialog` | `components/ui/dialog.tsx` | Reusable modal component with backdrop, escape key handling, and focus trapping |
+| `Skeleton` | `components/ui/skeleton.tsx` | Loading placeholder shimmer for bookmark cards |
+
+**State Management:**
+
+The dashboard uses React `useState` for local state. No global state library (Redux, Zustand, etc.) is needed because:
+- The server fetches initial bookmarks during SSR.
+- Real-time updates from Supabase Realtime keep the client state in sync.
+- Auth state is managed entirely by Supabase cookies and middleware.
+
+### Backend / API Architecture
+
+There is no standalone backend API server. Supabase provides all backend capabilities:
+
+**Authentication (Supabase Auth):**
+- Provider: Google OAuth 2.0
+- Flow: User clicks "Sign in with Google" -> Supabase redirects to Google -> Google redirects to `/auth/callback` -> Route handler exchanges the code for a session cookie -> User is redirected to `/dashboard`.
+- Session tokens are stored in HTTP-only cookies managed by `@supabase/ssr`.
+
+**Database (Supabase PostgreSQL):**
+- Single table: `bookmarks`
+- Columns: `id` (UUID PK), `user_id` (FK to `auth.users`), `url` (TEXT), `title` (TEXT), `category` (TEXT, nullable), `created_at` (TIMESTAMPTZ), `updated_at` (TIMESTAMPTZ)
+- Indexes: `idx_bookmarks_user_id`, `idx_bookmarks_category`
+- Trigger: `update_bookmarks_updated_at` automatically updates `updated_at` on row modification.
+
+**Row Level Security (RLS):**
+
+| Operation | Policy Condition | Effect |
+|-----------|-----------------|--------|
+| SELECT | `auth.uid() = user_id` | Users read only their own bookmarks |
+| INSERT | `auth.uid() = user_id` | Users create bookmarks only for themselves |
+| UPDATE | `auth.uid() = user_id` | Users modify only their own bookmarks |
+| DELETE | `auth.uid() = user_id` | Users delete only their own bookmarks |
+
+These policies are enforced at the database level, guaranteeing data isolation regardless of client behavior.
+
+**Real-time (Supabase Realtime):**
+- The client subscribes to `postgres_changes` on the `bookmarks` table.
+- Filter: `user_id=eq.${currentUserId}` ensures the client receives events only for its own data.
+- Events handled: `INSERT` (add to UI), `DELETE` (remove from UI), `UPDATE` (replace in UI).
+- The subscription is scoped to the dashboard component lifecycle and cleaned up on unmount.
+
+### Data Flow
+
+**Adding a Bookmark:**
+1. User fills the `BookmarkForm` and submits.
+2. `DashboardClient.handleAddBookmark` calls `supabase.from("bookmarks").insert(...)`.
+3. Supabase validates the JWT, applies the INSERT RLS policy, and inserts the row.
+4. Supabase Realtime broadcasts the `INSERT` event to the user's active subscriptions.
+5. The `DashboardClient` useEffect listener receives the event and appends the new bookmark to local state.
+
+**Deleting a Bookmark:**
+1. User clicks the delete icon on a `BookmarkCard`.
+2. A confirmation dialog is shown.
+3. On confirm, `DashboardClient.handleDeleteBookmark` performs an optimistic UI update (removes the bookmark immediately).
+4. The client calls `supabase.from("bookmarks").delete().eq("id", id)`.
+5. If the server call fails, the client refetches the full bookmark list to restore correct state.
+6. Realtime broadcasts the `DELETE` event; other open tabs remove the bookmark from their state.
+
+**Authentication Flow:**
+1. Unauthenticated user visits `/`; middleware allows access.
+2. User clicks login; `supabase.auth.signInWithOAuth({ provider: "google" })` redirects to Google.
+3. Google authenticates and redirects to `/auth/callback?code=...`.
+4. The route handler calls `supabase.auth.exchangeCodeForSession(code)`.
+5. Supabase sets session cookies; user is redirected to `/dashboard`.
+6. On subsequent requests, Next.js middleware reads the session cookie and redirects authenticated users from `/` to `/dashboard`, and unauthenticated users from `/dashboard` to `/`.
 
 ## Tech Stack
 
-- **Framework**: Next.js 15 with App Router
-- **Authentication**: Supabase Auth (Google OAuth)
-- **Database**: Supabase PostgreSQL
-- **Real-time**: Supabase Realtime subscriptions
-- **Styling**: Tailwind CSS
-- **Icons**: Lucide React
-- **Deployment**: Vercel
+| Layer | Technology | Version | Role |
+|-------|-----------|---------|------|
+| Framework | Next.js | 15 | App Router, React Server Components, Route Handlers |
+| Language | TypeScript | 5 | Type safety across the entire codebase |
+| UI Library | React | 19 | Component model and hooks |
+| Styling | Tailwind CSS | 3.4 | Utility-first CSS |
+| Icons | Lucide React | 0.468 | Consistent iconography |
+| BaaS | Supabase | 2.x | Auth, PostgreSQL database, Realtime subscriptions |
+| SSR Auth | @supabase/ssr | 0.5 | Cookie-based session management for Next.js |
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+ 
-- A Supabase account
-- A Google Cloud project with OAuth credentials
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/yourusername/smart-bookmark-app.git
-cd smart-bookmark-app
-```
-
-### 2. Install Dependencies
-
-```bash
-npm install
-```
-
-### 3. Set Up Supabase
-
-1. Create a new project at [Supabase](https://supabase.com)
-2. Go to the SQL Editor and run the migration in `supabase/migrations/001_initial_schema.sql`
-3. Enable Google OAuth:
-   - Go to Authentication > Providers > Google
-   - Enable the provider
-   - Add your Google Client ID and Secret
-
-### 4. Configure Environment Variables
-
-Copy `.env.local.example` to `.env.local` and fill in your Supabase credentials:
-
-```bash
-cp .env.local.example .env.local
-```
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-```
-
-### 5. Run the Development Server
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-## Database Schema & RLS Policies
-
-### Table Structure
-
-```sql
-CREATE TABLE bookmarks (
-    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-    url TEXT NOT NULL,
-    title TEXT NOT NULL,
-    category TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-```
-
-### Row Level Security (RLS) Policies
-
-The app enforces privacy at the database level using these RLS policies:
-
-1. **SELECT Policy**: `auth.uid() = user_id`
-   - Users can only view bookmarks where they are the owner
-   
-2. **INSERT Policy**: `auth.uid() = user_id`
-   - Users can only create bookmarks for themselves
-   
-3. **UPDATE Policy**: `auth.uid() = user_id`
-   - Users can only modify their own bookmarks
-   
-4. **DELETE Policy**: `auth.uid() = user_id`
-   - Users can only delete their own bookmarks
-
-These policies ensure complete data isolation - even if someone bypasses the frontend, the database will reject unauthorized access.
-
-### Real-Time Implementation
-
-The app uses Supabase Realtime to sync bookmarks across tabs instantly:
-
-```typescript
-const channel = supabase
-  .channel("bookmarks_changes")
-  .on(
-    "postgres_changes",
-    {
-      event: "*", // Listen to INSERT, UPDATE, DELETE
-      schema: "public",
-      table: "bookmarks",
-      filter: `user_id=eq.${user.id}`, // Only listen to current user's data
-    },
-    (payload) => {
-      // Handle INSERT: Add new bookmark to state
-      // Handle DELETE: Remove bookmark from state
-      // Handle UPDATE: Update bookmark in state
-    }
-  )
-  .subscribe();
-```
-
-**Subscription Cleanup**: The subscription is properly cleaned up when the component unmounts:
-```typescript
-return () => {
-  supabase.removeChannel(channel);
-};
-```
-
-## Bonus Feature: Category Organization
-
-I chose to add **Category Organization** as the bonus feature because:
-
-1. **Real Problem**: Users accumulate many bookmarks, making them hard to find without organization
-2. **Natural UX**: Categories are intuitive - users already think in terms of "work", "personal", "recipes", etc.
-3. **Simple but Powerful**: It's a small addition that significantly improves the product's usefulness
-4. **Quick Filtering**: Users can click category filters to instantly see relevant bookmarks
-
-The implementation includes:
-- Auto-suggestion of existing categories when adding bookmarks
-- One-click filtering by category
-- Visual category badges on each bookmark
-- "Uncategorized" grouping for bookmarks without a category
-
-## Challenges & Solutions
-
-### Challenge 1: Real-time Subscription Management
-**Problem**: Needed to handle subscription cleanup and avoid memory leaks
-**Solution**: Implemented proper useEffect cleanup with `supabase.removeChannel()` and used a subscription status flag to show sync state in the UI
-
-### Challenge 2: URL Validation
-**Problem**: Users might enter URLs without protocols or invalid formats
-**Solution**: Added automatic URL normalization (adding https:// if missing) and validation before submission
-
-### Challenge 3: Delete Confirmation UX
-**Problem**: Deleting bookmarks requires confirmation but modals feel heavy
-**Solution**: Implemented a progressive delete pattern - first click highlights the button in red, second click confirms deletion. This is fast but prevents accidents.
-
-## Future Improvements
-
-If I had more time, I would add:
-
-1. **Search/Filter**: Full-text search across bookmark titles and URLs
-2. **Drag & Drop**: Reorder bookmarks or move between categories
-3. **Import/Export**: Import from browser bookmarks, export as HTML/JSON
-4. **Archive Feature**: Soft-delete with an archive folder instead of permanent deletion
-5. **Favicon Fetching**: Display website favicons for visual recognition
-
-## Project Structure
+## File Structure
 
 ```
 .
 ├── app/
-│   ├── auth/callback/     # OAuth callback handler
+│   ├── auth/
+│   │   └── callback/
+│   │       └── route.ts          # OAuth code exchange handler
 │   ├── dashboard/
-│   │   ├── page.tsx       # Server component with auth check
-│   │   └── dashboard-client.tsx  # Client component with realtime
-│   ├── globals.css
-│   ├── layout.tsx
-│   └── page.tsx           # Landing page
+│   │   ├── page.tsx              # Server component: auth check + initial data fetch
+│   │   └── dashboard-client.tsx  # Client component: real-time sync + UI
+│   ├── globals.css               # Tailwind directives + base styles
+│   ├── layout.tsx                # Root layout with metadata
+│   └── page.tsx                  # Landing page
 ├── components/
 │   ├── auth/
 │   │   ├── login-button.tsx
 │   │   ├── logout-button.tsx
 │   │   └── user-profile.tsx
-│   └── bookmarks/
-│       ├── bookmark-card.tsx
-│       ├── bookmark-form.tsx
-│       ├── bookmark-list.tsx
-│       └── empty-state.tsx
+│   ├── bookmarks/
+│   │   ├── bookmark-card.tsx
+│   │   ├── bookmark-form.tsx
+│   │   ├── bookmark-list.tsx
+│   │   └── empty-state.tsx
+│   └── ui/
+│       ├── dialog.tsx
+│       └── skeleton.tsx
 ├── lib/
 │   ├── supabase/
-│   │   ├── client.ts      # Browser client
-│   │   ├── server.ts      # Server client
-│   │   └── middleware.ts  # Auth middleware
-│   └── types.ts
+│   │   ├── client.ts             # Browser Supabase client
+│   │   ├── server.ts             # Server Supabase client
+│   │   └── middleware.ts         # Session refresh + route guards
+│   ├── types.ts                  # TypeScript interfaces
+│   └── utils.ts                  # Tailwind class merging utility
 ├── supabase/
 │   └── migrations/
 │       └── 001_initial_schema.sql
-└── README.md
+├── .env.local.example
+├── middleware.ts                 # Next.js middleware entrypoint
+├── next.config.ts
+├── tailwind.config.ts
+├── tsconfig.json
+└── package.json
 ```
 
-## Deployment
+## Environment Variables
 
-The app is configured for static export and deployment on Vercel:
+| Variable | Source | Description |
+|----------|--------|-------------|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase Dashboard > Settings > API | Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase Dashboard > Settings > API | Public anon key for client-side operations |
 
-1. Push your code to GitHub
-2. Connect your repository to Vercel
-3. Add environment variables in Vercel dashboard
-4. Deploy!
+Copy `.env.local.example` to `.env.local` and populate the values.
+
+## Setup Instructions
+
+### 1. Install Dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure Supabase
+
+1. Create a new project at [supabase.com](https://supabase.com).
+2. Open the SQL Editor and run the contents of `supabase/migrations/001_initial_schema.sql`.
+3. Go to **Authentication > Providers > Google** and enable Google OAuth.
+4. Add your Google Client ID and Secret.
+5. Go to **Authentication > URL Configuration** and add your redirect URLs (e.g., `http://localhost:3000/auth/callback` for development).
+6. Go to **Database > Tables > bookmarks > Realtime** and enable realtime for the table.
+
+### 3. Configure Environment Variables
+
+```bash
+cp .env.local.example .env.local
+```
+
+Fill in `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from your Supabase project settings.
+
+### 4. Run Development Server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+### 5. Build for Production
+
+```bash
+npm run build
+```
+
+## Security Model
+
+- **Authentication**: All requests carry a Supabase JWT stored in HTTP-only cookies. The token is automatically refreshed by middleware.
+- **Authorization**: Database-level RLS policies enforce that users can only access their own bookmarks. This is the single source of truth for authorization.
+- **Input Validation**: URLs are validated and normalized (prepended with `https://` if missing) before submission.
+- **Optimistic Updates with Rollback**: The UI updates immediately on delete, but if the server rejects the operation, the client refetches the authoritative state from the database.
 
 ## License
 
-MIT License - feel free to use this project as a reference or starting point for your own applications.
-
----
-
-Built with care for the Fullstack Engineer take-home assessment.
+MIT License

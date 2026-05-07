@@ -14,6 +14,5 @@ export async function GET(request: Request) {
     }
   }
 
-  // Return the user to the home page if something goes wrong
   return NextResponse.redirect(`${origin}/`);
 }

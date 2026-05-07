@@ -38,8 +38,7 @@ export function BookmarkForm({ onSubmit, categories }: BookmarkFormProps) {
   const handleUrlChange = (value: string) => {
     setUrl(value);
     setError("");
-    
-    // Auto-generate title from URL if title is empty
+
     if (value && !title) {
       const domain = extractDomain(value);
       if (domain) {

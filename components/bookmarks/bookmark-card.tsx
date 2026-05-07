@@ -21,9 +21,7 @@ export function BookmarkCard({ bookmark, onDelete }: BookmarkCardProps) {
       setIsDeleting(true);
       try {
         await onDelete(bookmark.id);
-        // Don't reset states here - let the parent component handle the removal
       } catch (error) {
-        // If delete fails, reset states
         setIsDeleting(false);
         setShowConfirm(false);
       }
@@ -105,7 +103,6 @@ export function BookmarkCard({ bookmark, onDelete }: BookmarkCardProps) {
         </div>
       </div>
       
-      {/* Confirmation Dialog */}
       <Dialog open={showConfirm && !isDeleting} onOpenChange={setShowConfirm}>
         <DialogContent>
           <DialogHeader>

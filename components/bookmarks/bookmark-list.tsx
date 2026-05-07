@@ -21,7 +21,6 @@ export function BookmarkList({
   onSelectCategory,
   isLoading = false,
 }: BookmarkListProps) {
-  // Group bookmarks by category
   const grouped = bookmarks.reduce((acc, bookmark) => {
     const category = bookmark.category || "Uncategorized";
     if (!acc[category]) acc[category] = [];
@@ -29,14 +28,12 @@ export function BookmarkList({
     return acc;
   }, {} as Record<string, Bookmark[]>);
 
-  // Sort categories: Uncategorized last, then alphabetically
   const sortedCategories = Object.keys(grouped).sort((a, b) => {
     if (a === "Uncategorized") return 1;
     if (b === "Uncategorized") return -1;
     return a.localeCompare(b);
   });
 
-  // Filter bookmarks by selected category
   const filteredBookmarks = selectedCategory
     ? grouped[selectedCategory] || []
     : bookmarks;
@@ -51,7 +48,6 @@ export function BookmarkList({
 
   return (
     <div className="space-y-6">
-      {/* Category Filter */}
       {sortedCategories.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -82,7 +78,6 @@ export function BookmarkList({
         </div>
       )}
 
-      {/* Bookmarks Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {isLoading && filteredBookmarks.length === 0 ? (
           <BookmarkSkeleton count={6} />

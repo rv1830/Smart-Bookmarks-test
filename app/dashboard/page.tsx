@@ -10,7 +10,6 @@ export default async function DashboardPage() {
     return null;
   }
 
-  // Fetch initial bookmarks
   const { data: bookmarks } = await supabase
     .from("bookmarks")
     .select("*")
