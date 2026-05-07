@@ -1,7 +1,7 @@
 "use client";
 
 import { User } from "@supabase/supabase-js";
-import Image from "next/image";
+import { useState } from "react";
 
 interface UserProfileProps {
   user: User;
@@ -10,13 +10,15 @@ interface UserProfileProps {
 export function UserProfile({ user }: UserProfileProps) {
   const displayName = user.user_metadata?.full_name || user.email?.split("@")[0] || "User";
   const avatarUrl = user.user_metadata?.avatar_url;
+  const [imgError, setImgError] = useState(false);
 
   return (
     <div className="flex items-center gap-3">
-      {avatarUrl ? (
+      {avatarUrl && !imgError ? (
         <img
           src={avatarUrl}
           alt={displayName}
+          onError={() => setImgError(true)}
           className="w-10 h-10 rounded-full object-cover border-2 border-primary-200"
         />
       ) : (
