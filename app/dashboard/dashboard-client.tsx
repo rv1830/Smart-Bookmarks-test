@@ -40,7 +40,12 @@ export function DashboardClient({ user, initialBookmarks }: DashboardClientProps
 
     if (error) throw error;
     if (data) {
-      setBookmarks((prev) => [data as Bookmark, ...prev]);
+      setBookmarks((prev) => {
+        if (prev.some((b) => b.id === data.id)) {
+          return prev;
+        }
+        return [data as Bookmark, ...prev];
+      });
     }
   };
 
@@ -83,7 +88,12 @@ export function DashboardClient({ user, initialBookmarks }: DashboardClientProps
         },
         (payload) => {
           if (payload.eventType === "INSERT") {
-            setBookmarks((prev) => [payload.new as Bookmark, ...prev]);
+            setBookmarks((prev) => {
+              if (prev.some((b) => b.id === payload.new.id)) {
+                return prev;
+              }
+              return [payload.new as Bookmark, ...prev];
+            });
           } else if (payload.eventType === "DELETE") {
             setBookmarks((prev) =>
               prev.filter((b) => b.id !== payload.old.id)

@@ -35,16 +35,23 @@ export function BookmarkForm({ onSubmit, categories }: BookmarkFormProps) {
     }
   };
 
+  const [isTitleEdited, setIsTitleEdited] = useState(false);
+
   const handleUrlChange = (value: string) => {
     setUrl(value);
     setError("");
 
-    if (value && !title) {
+    if (value && !isTitleEdited && !title) {
       const domain = extractDomain(value);
       if (domain) {
         setTitle(domain.charAt(0).toUpperCase() + domain.slice(1));
       }
     }
+  };
+
+  const handleTitleChange = (value: string) => {
+    setTitle(value);
+    setIsTitleEdited(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -80,6 +87,7 @@ export function BookmarkForm({ onSubmit, categories }: BookmarkFormProps) {
       setTitle("");
       setCategory("");
       setShowNewCategory(false);
+      setIsTitleEdited(false);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
@@ -124,7 +132,7 @@ export function BookmarkForm({ onSubmit, categories }: BookmarkFormProps) {
           <input
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => handleTitleChange(e.target.value)}
             placeholder="Website name"
             className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors"
             disabled={isLoading}
