@@ -27,14 +27,21 @@ export function DashboardClient({ user, initialBookmarks }: DashboardClientProps
   ) as string[];
 
   const handleAddBookmark = async (url: string, title: string, category: string) => {
-    const { error } = await supabase.from("bookmarks").insert({
-      user_id: user.id,
-      url,
-      title,
-      category: category || null,
-    });
+    const { data, error } = await supabase
+      .from("bookmarks")
+      .insert({
+        user_id: user.id,
+        url,
+        title,
+        category: category || null,
+      })
+      .select()
+      .single();
 
     if (error) throw error;
+    if (data) {
+      setBookmarks((prev) => [data as Bookmark, ...prev]);
+    }
   };
 
   const handleDeleteBookmark = async (id: string) => {

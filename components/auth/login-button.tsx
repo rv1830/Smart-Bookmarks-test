@@ -10,14 +10,11 @@ export function LoginButton() {
   const handleLogin = async () => {
     setIsLoading(true);
     const supabase = createClient();
-    const redirectTo = `${window.location.origin}/auth/callback`;
-    console.log("[DEBUG LOGIN] window.location.origin:", window.location.origin);
-    console.log("[DEBUG LOGIN] redirectTo:", redirectTo);
     
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
 
